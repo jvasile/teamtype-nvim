@@ -260,20 +260,9 @@ function M.track_changes(buffer, initial_lines, callback)
     line_change(0, #prev_lines, #curr_lines)
 end
 
-function M.apply_delta(buffer, delta)
-    local text_edits = teamtype_delta_to_lsp_text_edits(delta)
-
-    ignore_edits = true
-    -- Expose the implicit trailing line as a real line while applying, so
-    -- that daemon positions at the end of the content are addressable.
-    if vim.bo[buffer].eol then
-        local count = vim.api.nvim_buf_line_count(buffer)
-        vim.api.nvim_buf_set_lines(buffer, count, count, false, { "" })
-        vim.bo[buffer].eol = false
-    end
-    lsp_util.apply_text_edits(text_edits, buffer, "utf-32")
-    -- Store a trailing newline in 'eol', not as an extra empty last line,
-    -- so the buffer matches the daemon's content exactly.
+-- Store a trailing newline in 'eol', not as an extra empty last line, so the
+-- buffer matches the daemon's content exactly.
+local function restore_eol(buffer)
     local count = vim.api.nvim_buf_line_count(buffer)
     local last_line = vim.api.nvim_buf_get_lines(buffer, count - 1, count, false)[1]
     if count > 1 and last_line == "" then
@@ -284,7 +273,32 @@ function M.apply_delta(buffer, delta)
     else
         vim.bo[buffer].eol = false
     end
+end
+
+function M.apply_delta(buffer, delta)
+    local text_edits = teamtype_delta_to_lsp_text_edits(delta)
+
+    ignore_edits = true
+    local ok, err = pcall(function()
+        -- Expose the implicit trailing line as a real line while applying, so
+        -- that daemon positions at the end of the content are addressable.
+        if vim.bo[buffer].eol then
+            local count = vim.api.nvim_buf_line_count(buffer)
+            vim.api.nvim_buf_set_lines(buffer, count, count, false, { "" })
+            vim.bo[buffer].eol = false
+        end
+        lsp_util.apply_text_edits(text_edits, buffer, "utf-32")
+    end)
+
+    local cleanup_ok, cleanup_err = pcall(restore_eol, buffer)
     ignore_edits = false
+
+    if not ok then
+        error(err, 0)
+    end
+    if not cleanup_ok then
+        error(cleanup_err, 0)
+    end
 end
 
 return M

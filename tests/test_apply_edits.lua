@@ -274,5 +274,71 @@ do
     end
 end
 
+-- 10. apply_delta must clean up 'eol' and clear ignore_edits if applying the
+-- edit throws.
+total = total + 1
+do
+    local changetracker = require("teamtype.changetracker")
+    local lsp_util = require("teamtype.lsp_util")
+    local original_apply = lsp_util.apply_text_edits
+
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "a" })
+    vim.bo[buf].eol = true
+
+    local sent = {}
+    changetracker.track_changes(buf, { "a", "" }, function(delta)
+        table.insert(sent, delta)
+    end)
+
+    lsp_util.apply_text_edits = function()
+        error("intentional test failure")
+    end
+    local ok = pcall(changetracker.apply_delta, buf, {
+        {
+            range = {
+                start = { line = 1, character = 0 },
+                ["end"] = { line = 1, character = 0 },
+            },
+            replacement = "x",
+        },
+    })
+    lsp_util.apply_text_edits = original_apply
+
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    local eol = vim.bo[buf].eol
+
+    -- If ignore_edits was not restored, this user edit sends no delta.
+    vim.api.nvim_buf_set_text(buf, 0, 0, 0, 0, { "z" })
+    local got_lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    vim.api.nvim_buf_delete(buf, { force = true })
+
+    if
+        not ok
+        and vim.deep_equal(lines, { "a" })
+        and eol
+        and #sent == 1
+        and vim.deep_equal(got_lines, { "za" })
+    then
+        print("PASS: apply_delta cleans up after an apply error")
+    else
+        failures = failures + 1
+        print("FAIL: apply_delta cleans up after an apply error")
+        print("  expected failed apply, lines { 'a' }, eol true, one outgoing delta, lines { 'za' }")
+        print(
+            "  got failed apply="
+                .. tostring(not ok)
+                .. ", lines="
+                .. vim.inspect(lines)
+                .. ", eol="
+                .. tostring(eol)
+                .. ", deltas="
+                .. #sent
+                .. ", final lines="
+                .. vim.inspect(got_lines)
+        )
+    end
+end
+
 print(string.format("---\nRESULT: %d failed of %d", failures, total))
 os.exit(failures == 0 and 0 or 1)
