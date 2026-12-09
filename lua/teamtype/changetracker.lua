@@ -277,8 +277,10 @@ function M.apply_delta(buffer, delta)
     local count = vim.api.nvim_buf_line_count(buffer)
     local last_line = vim.api.nvim_buf_get_lines(buffer, count - 1, count, false)[1]
     if count > 1 and last_line == "" then
-        vim.api.nvim_buf_set_lines(buffer, count - 1, count, false, {})
+        -- Set 'eol' before removing the empty line, so the `on_lines` callback
+        -- sees the final logical content.
         vim.bo[buffer].eol = true
+        vim.api.nvim_buf_set_lines(buffer, count - 1, count, false, {})
     else
         vim.bo[buffer].eol = false
     end
