@@ -158,5 +158,78 @@ run_seq(
     { "PEER-A-LINE", "line one", "line two", "PEER-B-LINE", "RACE-B ", "", "RACE-A", "" }
 )
 
+-- 8. End-to-end apply_delta: the daemon's trailing-newline race stream
+-- must leave the buffer representing the daemon's content exactly. The
+-- trailing newline belongs in 'eol'; an explicit empty last line would
+-- add one newline too many. This is the regression test for the extra
+-- blank line seen in the cross-editor race.
+local changetracker = require("teamtype.changetracker")
+
+local function tt_ins(line, char, text)
+    return {
+        range = {
+            start = { line = line, character = char },
+            ["end"] = { line = line, character = char },
+        },
+        replacement = text,
+    }
+end
+
+local function file_text(buf)
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    local text = table.concat(lines, "\n")
+    if vim.bo[buf].eol then
+        text = text .. "\n"
+    end
+    return text
+end
+
+total = total + 1
+do
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(
+        buf,
+        0,
+        -1,
+        false,
+        { "PEER-A-LINE", "line one", "line two", "PEER-B-LINE", "RACE-B ", "" }
+    )
+    vim.bo[buf].eol = true
+    local deltas = {
+        tt_ins(6, 0, "R"),
+        tt_ins(6, 1, "AC"),
+        tt_ins(6, 3, "E"),
+        tt_ins(6, 4, "-A"),
+        tt_ins(6, 6, " "),
+        tt_ins(6, 6, "\n"),
+        {
+            range = {
+                start = { line = 7, character = 0 },
+                ["end"] = { line = 7, character = 1 },
+            },
+            replacement = "",
+        },
+    }
+    local ok, err = pcall(function()
+        for _, d in ipairs(deltas) do
+            changetracker.apply_delta(buf, { d })
+        end
+    end)
+    local got = file_text(buf)
+    vim.api.nvim_buf_delete(buf, { force = true })
+    local expected = "PEER-A-LINE\nline one\nline two\nPEER-B-LINE\nRACE-B \n\nRACE-A\n"
+    if ok and got == expected then
+        print("PASS: apply_delta keeps the trailing newline in eol")
+    else
+        failures = failures + 1
+        print("FAIL: apply_delta keeps the trailing newline in eol")
+        if not ok then
+            print("  error: " .. tostring(err))
+        end
+        print("  expected: " .. vim.inspect(expected))
+        print("  got:      " .. vim.inspect(got))
+    end
+end
+
 print(string.format("---\nRESULT: %d failed of %d", failures, total))
 os.exit(failures == 0 and 0 or 1)

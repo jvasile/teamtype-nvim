@@ -20,10 +20,12 @@ Requires: `teamtype`, `nvim`, `tmux`.
 
 ## Unit tests (no daemon)
 
-`test_apply_edits.sh` runs six headless cases against
-`apply_text_edits`, judging each result against file semantics. The
-six cases mirror `emacs/tests/test_apply_edits.el` case-for-case so
-both plugins are held to the same expectations. Currently 6/6 pass.
+`test_apply_edits.sh` runs eight headless cases, judging each result
+against file semantics: seven against `apply_text_edits` (mirroring
+`emacs/tests/test_apply_edits.el` case-for-case) and one end-to-end
+through `changetracker.apply_delta`. The end-to-end case pins the
+trailing-newline race: the newline must live in `'eol'`, not as an extra
+empty last line. Currently 8/8 pass.
 
 ## Known issues
 
