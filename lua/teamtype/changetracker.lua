@@ -274,9 +274,10 @@ function M.apply_delta(buffer, delta)
     lsp_util.apply_text_edits(text_edits, buffer, "utf-32")
     -- Store a trailing newline in 'eol', not as an extra empty last line,
     -- so the buffer matches the daemon's content exactly.
-    local lines = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
-    if #lines > 1 and lines[#lines] == "" then
-        vim.api.nvim_buf_set_lines(buffer, #lines - 1, #lines, false, {})
+    local count = vim.api.nvim_buf_line_count(buffer)
+    local last_line = vim.api.nvim_buf_get_lines(buffer, count - 1, count, false)[1]
+    if count > 1 and last_line == "" then
+        vim.api.nvim_buf_set_lines(buffer, count - 1, count, false, {})
         vim.bo[buffer].eol = true
     else
         vim.bo[buffer].eol = false
