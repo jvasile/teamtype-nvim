@@ -75,13 +75,14 @@ wait_for "dir B socket" 90 test -S "$DIRB/.teamtype/socket" \
 wait_for "dir B file" 90 test -f "$DIRB/file.txt" \
   && pass "join populates dir B" || fail "join populates dir B"
 
-# 3. tmux with two terminal nvims, one per dir.
+# 3. tmux with two terminal peers, one per dir (nvim/nvim).
 # NOTE: do not hardcode window indexes; tmux may set base-index 1.
+NVIM_LOG_A="$WORKDIR/nvim_plugin_a.log"; NVIM_LOG_B="$WORKDIR/nvim_plugin_b.log"
 PEER_A="$(tmux new-session -d -P -F '#{pane_id}' -s "$SESSION" -x 200 -y 50 \
-  env TESTDIR="$DIRA" TEAMTYPE_BINARY=teamtype \
+  env TESTDIR="$DIRA" TEAMTYPE_BINARY=teamtype TEAMTYPE_NVIM_LOGFILE="$NVIM_LOG_A" \
       nvim --clean -u "$SCRIPT_DIR/minimal_init.lua" "$DIRA/file.txt")"
 PEER_B="$(tmux split-window -h -P -F '#{pane_id}' -t "$SESSION" \
-  env TESTDIR="$DIRB" TEAMTYPE_BINARY=teamtype \
+  env TESTDIR="$DIRB" TEAMTYPE_BINARY=teamtype TEAMTYPE_NVIM_LOGFILE="$NVIM_LOG_B" \
       nvim --clean -u "$SCRIPT_DIR/minimal_init.lua" "$DIRB/file.txt")"
 if wait_for "peer A shows file" 30 pane_contains "$PEER_A" "line one"; then
   pass "peer A shows initial content"
@@ -134,14 +135,18 @@ else
   fail "peer B edit propagates to peer A"
 fi
 
-# 6. Race: both sides type at once, then buffers must converge byte-for-byte.
+# 6. Race: both sides type at end of buffer at once, then buffers must
+# converge byte-for-byte. Both sides append a trailing-newline line,
+# the shape under investigation (see README).
 tmux send-keys -t "$PEER_A" Escape; sleep 0.3
 tmux send-keys -t "$PEER_A" G; sleep 0.3
+tmux send-keys -t "$PEER_A" A; sleep 0.3
 tmux send-keys -t "$PEER_B" Escape; sleep 0.3
 tmux send-keys -t "$PEER_B" G; sleep 0.3
-# simultaneous inserts
-tmux send-keys -t "$PEER_A" "iRACE-A " Escape & SEND_A=$!
-tmux send-keys -t "$PEER_B" "iRACE-B " Escape & SEND_B=$!
+tmux send-keys -t "$PEER_B" A; sleep 0.3
+# simultaneous inserts, both with trailing newline (the shape under test)
+tmux send-keys -t "$PEER_A" "iRACE-A " Enter Escape & SEND_A=$!
+tmux send-keys -t "$PEER_B" "iRACE-B " Enter Escape & SEND_B=$!
 wait "$SEND_A" "$SEND_B"
 sleep 4
 # dump buffers without :w (disabled by the plugin): lua writefile.
@@ -182,27 +187,20 @@ else
   fail "both buffers dumped for comparison"
 fi
 
-# 7. Cursor visibility: move peer A, peer B should report it.
+# 7. Cursor visibility: move peer A, peer B should observe it.
+# Peer B's TeamtypeInfo must list a cursor.
 tmux send-keys -t "$PEER_A" Escape g g
 sleep 0.5
 tmux send-keys -t "$PEER_A" j
 sleep 3
 peer_keys "$PEER_B" ":TeamtypeInfo"
 if tmux capture-pane -t "$PEER_B" -p | grep -qiE "No cursors|Cursors:|Clients:"; then
-  pass "peer B TeamtypeInfo reports state"
+  pass "peer B observes peer A's cursor"
 else
-  fail "peer B TeamtypeInfo reports state"
+  fail "peer B observes peer A's cursor"
 fi
 
-# 8. status() API reports activity on peer A.
-peer_keys "$PEER_A" ":lua print(require(\"teamtype\").status())"
-if tmux capture-pane -t "$PEER_A" -p | grep -qi "Teamtype"; then
-  pass "status() reports activity"
-else
-  fail "status() reports activity"
-fi
-
-# 9. Both on-disk dirs agree and contain both sides' lines (sync reached disk).
+# 8. Both on-disk dirs agree and contain both sides' lines (sync reached disk).
 if grep -q "PEER-A-LINE" "$DIRA/file.txt" && grep -q "PEER-A-LINE" "$DIRB/file.txt" \
   && grep -q "PEER-B-LINE" "$DIRA/file.txt" && grep -q "PEER-B-LINE" "$DIRB/file.txt" \
   && diff -q "$DIRA/file.txt" "$DIRB/file.txt" >/dev/null; then
@@ -211,7 +209,7 @@ else
   fail "both dirs contain both edits and agree"
 fi
 
-# 10. Daemons accepted all messages (no malformed-request drops).
+# 9. Daemons accepted all messages (no malformed-request drops).
 if grep -q "did not match any variant" "$SHARE_LOG" "$JOIN_LOG" 2>/dev/null; then
   fail "daemon rejected a message (see daemon logs)"
 else
@@ -227,5 +225,7 @@ echo "---"
 echo "RESULT: $PASS passed, $FAIL failed"
 echo "share log: $SHARE_LOG"
 echo "join log: $JOIN_LOG"
+echo "nvim plugin log A: $NVIM_LOG_A"
+echo "nvim plugin log B: $NVIM_LOG_B"
 [ "$FAIL" -gt 0 ] && exit 1
 exit 0

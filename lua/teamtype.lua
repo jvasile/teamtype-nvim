@@ -77,9 +77,36 @@ local function process_operation_for_editor(client, method, parameters)
             -- Find correct buffer to apply edits to.
             local bufnr = vim.uri_to_bufnr(uri)
 
+            debug(
+                "recv edit uri="
+                    .. uri
+                    .. " revision="
+                    .. tostring(the_editor_revision)
+                    .. " (have editor="
+                    .. tostring(client.files[filepath].editor_revision)
+                    .. " daemon="
+                    .. tostring(client.files[filepath].daemon_revision)
+                    .. ") delta="
+                    .. vim.inspect(delta)
+            )
             changetracker.apply_delta(bufnr, delta)
 
             client.files[filepath].daemon_revision = client.files[filepath].daemon_revision + 1
+            debug(
+                "applied edit uri=" .. uri .. " lines=" .. vim.inspect(
+                    vim.api.nvim_buf_get_lines(bufnr, 0, -1, true)
+                ) .. " daemon-rev=" .. tostring(client.files[filepath].daemon_revision)
+            )
+        else
+            debug(
+                "ignore stale edit uri="
+                    .. uri
+                    .. " revision="
+                    .. tostring(the_editor_revision)
+                    .. " (have editor="
+                    .. tostring(client.files[filepath].editor_revision)
+                    .. ")"
+            )
         end
     elseif method == "cursor" then
         cursor.set_cursor(parameters.uri, parameters.userid, parameters.name, parameters.ranges)
@@ -130,6 +157,11 @@ local function track_edits(client, filename, uri, initial_lines)
 
         local params = { uri = uri, delta = delta, revision = client.files[filename].daemon_revision }
 
+        debug(
+            "send edit uri=" .. uri .. " revision=" .. tostring(params.revision) .. " delta=" .. vim.inspect(
+                delta
+            )
+        )
         client.connection:send_request("edit", params)
     end)
     cursor.track_cursor(bufnr, function(ranges)
