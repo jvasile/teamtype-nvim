@@ -264,7 +264,23 @@ function M.apply_delta(buffer, delta)
     local text_edits = teamtype_delta_to_lsp_text_edits(delta)
 
     ignore_edits = true
+    -- Expose the implicit trailing line as a real line while applying, so
+    -- that daemon positions at the end of the content are addressable.
+    if vim.bo[buffer].eol then
+        local count = vim.api.nvim_buf_line_count(buffer)
+        vim.api.nvim_buf_set_lines(buffer, count, count, false, { "" })
+        vim.bo[buffer].eol = false
+    end
     lsp_util.apply_text_edits(text_edits, buffer, "utf-32")
+    -- Store a trailing newline in 'eol', not as an extra empty last line,
+    -- so the buffer matches the daemon's content exactly.
+    local lines = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
+    if #lines > 1 and lines[#lines] == "" then
+        vim.api.nvim_buf_set_lines(buffer, #lines - 1, #lines, false, {})
+        vim.bo[buffer].eol = true
+    else
+        vim.bo[buffer].eol = false
+    end
     ignore_edits = false
 end
 
