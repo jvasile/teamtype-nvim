@@ -231,5 +231,48 @@ do
     end
 end
 
+-- 9. Applying a past-end edit to a non-current buffer must clear 'eol' on
+-- that buffer, not on the current buffer.
+total = total + 1
+do
+    local previous_buf = vim.api.nvim_get_current_buf()
+    local current_buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_lines(current_buf, 0, -1, false, { "current" })
+    vim.bo[current_buf].eol = true
+    vim.api.nvim_set_current_buf(current_buf)
+
+    local target_buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(target_buf, 0, -1, false, { "a" })
+    vim.bo[target_buf].eol = true
+
+    local ok, err = pcall(LU.apply_text_edits, {
+        {
+            range = {
+                start = { line = 0, character = 0 },
+                ["end"] = { line = 1, character = 0 },
+            },
+            newText = "",
+        },
+    }, target_buf, "utf-32")
+
+    local target_eol = vim.bo[target_buf].eol
+    local current_eol = vim.bo[current_buf].eol
+    vim.api.nvim_set_current_buf(previous_buf)
+    vim.api.nvim_buf_delete(current_buf, { force = true })
+    vim.api.nvim_buf_delete(target_buf, { force = true })
+
+    if ok and not target_eol and current_eol then
+        print("PASS: past-end edit clears only the target buffer eol")
+    else
+        failures = failures + 1
+        print("FAIL: past-end edit clears only the target buffer eol")
+        if not ok then
+            print("  error: " .. tostring(err))
+        end
+        print("  expected target eol: false, current eol: true")
+        print("  got target eol: " .. tostring(target_eol) .. ", current eol: " .. tostring(current_eol))
+    end
+end
+
 print(string.format("---\nRESULT: %d failed of %d", failures, total))
 os.exit(failures == 0 and 0 or 1)

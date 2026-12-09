@@ -165,7 +165,7 @@ function M.apply_text_edits(text_edits, bufnr, offset_encoding)
     end
 
     if disable_eol then
-        vim.bo.eol = false
+        vim.bo[bufnr].eol = false
     end
 end
 
